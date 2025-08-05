@@ -6,6 +6,7 @@ const App = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [isIphoneMode, setIsIphoneMode] = useState(true); // 默认启用iPhone模式
   
   useEffect(() => {
     // 清除错误消息当URL改变时
@@ -53,6 +54,10 @@ const App = () => {
     setIsFullscreen(!isFullscreen);
   };
   
+  const toggleIphoneMode = () => {
+    setIsIphoneMode(!isIphoneMode);
+  };
+  
   const handleIframeLoad = () => {
     setIsLoading(false);
   };
@@ -90,12 +95,20 @@ const App = () => {
             </button>
           </div>
         </div>
-        <button 
-          onClick={toggleFullscreen}
-          className="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-md"
-        >
-          {isFullscreen ? '退出全屏' : '全屏查看'}
-        </button>
+        <div className="flex space-x-2">
+          <button 
+            onClick={toggleIphoneMode}
+            className={`${isIphoneMode ? 'bg-purple-500 hover:bg-purple-600' : 'bg-gray-500 hover:bg-gray-600'} text-white px-4 py-2 rounded-md`}
+          >
+            {isIphoneMode ? 'iPhone模式' : '原始尺寸'}
+          </button>
+          <button 
+            onClick={toggleFullscreen}
+            className="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-md"
+          >
+            {isFullscreen ? '退出全屏' : '全屏查看'}
+          </button>
+        </div>
       </div>
       
       {errorMessage && (
@@ -108,24 +121,44 @@ const App = () => {
         </div>
       )}
       
-      <div className={`iframe-wrapper ${isFullscreen ? 'fixed inset-0 z-50 bg-white' : ''}`}>
+      <div className={`iframe-wrapper ${isFullscreen ? 'fixed inset-0 z-50 bg-white' : ''} ${isIphoneMode ? 'flex justify-center items-start py-8' : ''}`}>
         {isLoading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-gray-100 bg-opacity-75 z-10">
+          <div className={`${isIphoneMode ? 'absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2' : 'absolute inset-0'} flex items-center justify-center bg-gray-100 bg-opacity-75 z-10`}>
             <div className="text-center">
               <div className="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500 mb-2"></div>
               <p>加载中...</p>
             </div>
           </div>
         )}
-        <iframe 
-          id="embedded-iframe"
-          src={iframeUrl} 
-          title="Embedded Content"
-          sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
-          className="w-full h-full border-0"
-          onLoad={handleIframeLoad}
-          onError={handleIframeError}
-        ></iframe>
+        
+        {isIphoneMode ? (
+          <div className="iphone-frame relative">
+            <div className="iphone-notch absolute top-0 left-1/2 transform -translate-x-1/2 w-40 h-7 bg-black rounded-b-xl z-20"></div>
+            <div className="iphone-body bg-black rounded-3xl p-3 shadow-xl">
+              <div className="iphone-screen bg-white rounded-2xl overflow-hidden" style={{ width: '390px', height: '844px' }}>
+                <iframe 
+                  id="embedded-iframe"
+                  src={iframeUrl} 
+                  title="Embedded Content"
+                  sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
+                  className="w-full h-full border-0"
+                  onLoad={handleIframeLoad}
+                  onError={handleIframeError}
+                ></iframe>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <iframe 
+            id="embedded-iframe"
+            src={iframeUrl} 
+            title="Embedded Content"
+            sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
+            className="w-full h-full border-0"
+            onLoad={handleIframeLoad}
+            onError={handleIframeError}
+          ></iframe>
+        )}
       </div>
     </div>
   );
