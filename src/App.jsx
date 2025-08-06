@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 
 const App = () => {
-  const [iframeUrl, setIframeUrl] = useState('http://30.211.129.91:8089/');
-  const [inputUrl, setInputUrl] = useState('http://30.211.129.91:8089/');
+  const [iframeUrl, setIframeUrl] = useState('http://43.139.185.136:81/');
+  const [inputUrl, setInputUrl] = useState('http://43.139.185.136:81/');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(true);
