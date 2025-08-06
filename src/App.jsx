@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 const App = () => {
   const [iframeUrl, setIframeUrl] = useState('http://43.139.185.136:81/');
@@ -7,6 +7,7 @@ const App = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isIphoneMode, setIsIphoneMode] = useState(true); // 默认启用iPhone模式
+  const iframeRef = useRef(null);
   
   useEffect(() => {
     // 清除错误消息当URL改变时
@@ -21,18 +22,18 @@ const App = () => {
   const handleLoad = () => {
     // 验证URL格式
     try {
-      new URL(inputUrl);
-      setIframeUrl(inputUrl);
-    } catch (e) {
-      // 如果URL格式不正确，尝试添加http://
-      try {
-        const urlWithProtocol = `http://${inputUrl}`;
-        new URL(urlWithProtocol);
-        setIframeUrl(urlWithProtocol);
-        setInputUrl(urlWithProtocol);
-      } catch (e) {
-        setErrorMessage('请输入有效的URL');
+      // 处理没有协议的URL
+      let urlToLoad = inputUrl;
+      if (!urlToLoad.startsWith('http://') && !urlToLoad.startsWith('https://')) {
+        urlToLoad = `http://${urlToLoad}`;
+        setInputUrl(urlToLoad);
       }
+      
+      new URL(urlToLoad);
+      setIframeUrl(urlToLoad);
+      setIsLoading(true);
+    } catch (e) {
+      setErrorMessage('请输入有效的URL');
     }
   };
   
@@ -43,10 +44,13 @@ const App = () => {
   };
   
   const handleReload = () => {
-    const iframe = document.getElementById('embedded-iframe');
-    if (iframe) {
+    if (iframeRef.current) {
       setIsLoading(true);
-      iframe.src = iframeUrl;
+      // 强制重新加载iframe
+      iframeRef.current.src = '';
+      setTimeout(() => {
+        iframeRef.current.src = iframeUrl;
+      }, 100);
     }
   };
   
@@ -66,6 +70,28 @@ const App = () => {
     setIsLoading(false);
     setErrorMessage('无法加载页面，可能是由于跨域限制或网站不存在');
   };
+  
+  // 尝试处理iframe加载失败的情况
+  useEffect(() => {
+    const checkIframeLoaded = () => {
+      try {
+        // 尝试访问iframe内容，如果成功则表示加载成功
+        if (iframeRef.current && iframeRef.current.contentWindow) {
+          const iframeDoc = iframeRef.current.contentWindow.document;
+          // 如果能访问到文档，说明没有跨域限制
+          setIsLoading(false);
+        }
+      } catch (e) {
+        // 如果出现错误，可能是由于跨域限制
+        console.log("可能存在跨域限制:", e);
+        // 我们不在这里设置错误，因为有些网站虽然有跨域限制但仍然可以显示
+      }
+    };
+    
+    // 给iframe一些时间加载
+    const timer = setTimeout(checkIframeLoaded, 3000);
+    return () => clearTimeout(timer);
+  }, [iframeUrl]);
   
   return (
     <div className="iframe-container">
@@ -118,6 +144,10 @@ const App = () => {
             注意：许多网站（如百度、谷歌等）设置了安全限制，不允许被嵌入到iframe中。
             这是一种安全机制，用于防止点击劫持等攻击。
           </p>
+          <p className="text-sm mt-1">
+            解决方案：尝试使用不设置X-Frame-Options或Content-Security-Policy头部的网站，
+            或者使用允许被嵌入的网站（如某些开发测试网站）。
+          </p>
         </div>
       )}
       
@@ -137,10 +167,10 @@ const App = () => {
             <div className="iphone-body bg-black rounded-3xl p-3 shadow-xl">
               <div className="iphone-screen bg-white rounded-2xl overflow-hidden" style={{ width: '390px', height: '844px' }}>
                 <iframe 
-                  id="embedded-iframe"
+                  ref={iframeRef}
                   src={iframeUrl} 
                   title="Embedded Content"
-                  sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
+                  sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-top-navigation"
                   className="w-full h-full border-0"
                   onLoad={handleIframeLoad}
                   onError={handleIframeError}
@@ -150,10 +180,10 @@ const App = () => {
           </div>
         ) : (
           <iframe 
-            id="embedded-iframe"
+            ref={iframeRef}
             src={iframeUrl} 
             title="Embedded Content"
-            sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
+            sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-top-navigation"
             className="w-full h-full border-0"
             onLoad={handleIframeLoad}
             onError={handleIframeError}
