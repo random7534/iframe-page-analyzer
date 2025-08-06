@@ -10,6 +10,11 @@ const App = () => {
   const [loadAttempts, setLoadAttempts] = useState(0);
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const [proxyEnabled, setProxyEnabled] = useState(false);
+  const [proxyUrl, setProxyUrl] = useState('https://cors-anywhere.herokuapp.com/');
+  const [showDebugInfo, setShowDebugInfo] = useState(false);
+  const [debugInfo, setDebugInfo] = useState({});
+  const [iframeWidth, setIframeWidth] = useState(390); // iPhone 默认宽度
+  const [iframeHeight, setIframeHeight] = useState(844); // iPhone 默认高度
   const iframeRef = useRef(null);
   
   useEffect(() => {
@@ -17,12 +22,30 @@ const App = () => {
     setErrorMessage('');
     setIsLoading(true);
     setLoadAttempts(prev => prev + 1);
+    
+    // 收集调试信息
+    try {
+      const urlObj = new URL(iframeUrl);
+      setDebugInfo(prev => ({
+        ...prev,
+        protocol: urlObj.protocol,
+        hostname: urlObj.hostname,
+        pathname: urlObj.pathname,
+        timestamp: new Date().toISOString()
+      }));
+    } catch (e) {
+      // 忽略无效URL的错误
+    }
   }, [iframeUrl]);
   
   const handleUrlChange = (e) => {
     setInputUrl(e.target.value);
     // 当用户输入时清除错误信息
     if (errorMessage) setErrorMessage('');
+  };
+  
+  const handleProxyUrlChange = (e) => {
+    setProxyUrl(e.target.value);
   };
   
   const handleLoad = () => {
@@ -42,10 +65,27 @@ const App = () => {
       
       // 如果启用了代理模式，使用代理URL
       if (proxyEnabled) {
-        // 这里使用一个简单的CORS代理示例，实际使用时可能需要自己搭建代理服务
-        const proxyUrl = `https://cors-anywhere.herokuapp.com/${urlToLoad}`;
-        setIframeUrl(proxyUrl);
+        // 确保代理URL以斜杠结尾
+        const formattedProxyUrl = proxyUrl.endsWith('/') ? proxyUrl : `${proxyUrl}/`;
+        const finalUrl = `${formattedProxyUrl}${urlToLoad}`;
+        
+        // 添加到调试信息
+        setDebugInfo(prev => ({
+          ...prev,
+          originalUrl: urlToLoad,
+          proxyUrl: formattedProxyUrl,
+          finalUrl: finalUrl,
+          proxyEnabled: true
+        }));
+        
+        setIframeUrl(finalUrl);
       } else {
+        setDebugInfo(prev => ({
+          ...prev,
+          originalUrl: urlToLoad,
+          proxyEnabled: false
+        }));
+        
         setIframeUrl(urlToLoad);
       }
       
@@ -53,6 +93,10 @@ const App = () => {
       setLoadAttempts(prev => prev + 1);
     } catch (e) {
       setErrorMessage('请输入有效的URL');
+      setDebugInfo(prev => ({
+        ...prev,
+        error: e.message
+      }));
     }
   };
   
@@ -71,12 +115,19 @@ const App = () => {
       const currentUrl = iframeUrl;
       iframeRef.current.src = 'about:blank';
       
+      // 添加到调试信息
+      setDebugInfo(prev => ({
+        ...prev,
+        action: 'reload',
+        timestamp: new Date().toISOString()
+      }));
+      
       setTimeout(() => {
         if (iframeRef.current) {
           iframeRef.current.src = currentUrl;
           setLoadAttempts(prev => prev + 1);
         }
-      }, 200);
+      }, 300); // 增加延迟以确保完全清除
     }
   };
   
@@ -96,17 +147,124 @@ const App = () => {
     setProxyEnabled(!proxyEnabled);
     // 当切换代理状态时，如果已经有URL，则重新加载
     if (iframeUrl && iframeUrl !== 'about:blank') {
-      setTimeout(handleReload, 100);
+      // 添加到调试信息
+      setDebugInfo(prev => ({
+        ...prev,
+        action: 'toggleProxy',
+        newProxyState: !proxyEnabled,
+        timestamp: new Date().toISOString()
+      }));
+      
+      // 延迟执行以确保状态已更新
+      setTimeout(() => {
+        handleLoad();
+      }, 100);
     }
+  };
+  
+  const toggleDebugInfo = () => {
+    setShowDebugInfo(!showDebugInfo);
   };
   
   const handleIframeLoad = () => {
     setIsLoading(false);
+    
+    // 添加到调试信息
+    setDebugInfo(prev => ({
+      ...prev,
+      status: 'loaded',
+      timestamp: new Date().toISOString()
+    }));
+    
+    // 尝试获取iframe内容信息
+    try {
+      if (iframeRef.current && iframeRef.current.contentWindow) {
+        const iframeLocation = iframeRef.current.contentWindow.location;
+        setDebugInfo(prev => ({
+          ...prev,
+          iframeLocation: {
+            href: iframeLocation.href,
+            hostname: iframeLocation.hostname,
+            protocol: iframeLocation.protocol
+          }
+        }));
+      }
+    } catch (e) {
+      // 跨域限制，无法访问iframe内容
+      setDebugInfo(prev => ({
+        ...prev,
+        crossOriginBlocked: true
+      }));
+    }
   };
   
   const handleIframeError = () => {
     setIsLoading(false);
     setErrorMessage('无法加载页面，可能是由于跨域限制或网站不存在');
+    
+    // 添加到调试信息
+    setDebugInfo(prev => ({
+      ...prev,
+      status: 'error',
+      timestamp: new Date().toISOString()
+    }));
+  };
+  
+  // 处理iPhone尺寸变更
+  const handleSizeChange = (preset) => {
+    switch(preset) {
+      case 'iphone13':
+        setIframeWidth(390);
+        setIframeHeight(844);
+        break;
+      case 'iphone13mini':
+        setIframeWidth(375);
+        setIframeHeight(812);
+        break;
+      case 'iphone13promax':
+        setIframeWidth(428);
+        setIframeHeight(926);
+        break;
+      case 'iphone14':
+        setIframeWidth(390);
+        setIframeHeight(844);
+        break;
+      case 'iphone14pro':
+        setIframeWidth(393);
+        setIframeHeight(852);
+        break;
+      case 'iphone14promax':
+        setIframeWidth(430);
+        setIframeHeight(932);
+        break;
+      case 'iphone15':
+        setIframeWidth(393);
+        setIframeHeight(852);
+        break;
+      case 'iphone15pro':
+        setIframeWidth(393);
+        setIframeHeight(852);
+        break;
+      case 'iphone15promax':
+        setIframeWidth(430);
+        setIframeHeight(932);
+        break;
+      case 'iphone16':
+        setIframeWidth(393);
+        setIframeHeight(852);
+        break;
+      case 'iphone16pro':
+        setIframeWidth(393);
+        setIframeHeight(852);
+        break;
+      case 'iphone16promax':
+        setIframeWidth(430);
+        setIframeHeight(932);
+        break;
+      default:
+        setIframeWidth(390);
+        setIframeHeight(844);
+    }
   };
   
   // 尝试处理iframe加载失败的情况
@@ -118,16 +276,39 @@ const App = () => {
           const iframeDoc = iframeRef.current.contentWindow.document;
           // 如果能访问到文档，说明没有跨域限制
           setIsLoading(false);
+          
+          // 添加到调试信息
+          setDebugInfo(prev => ({
+            ...prev,
+            accessStatus: 'success',
+            documentAccessible: true
+          }));
         }
       } catch (e) {
         // 如果出现错误，可能是由于跨域限制
         console.log("可能存在跨域限制:", e);
         
+        // 添加到调试信息
+        setDebugInfo(prev => ({
+          ...prev,
+          accessStatus: 'blocked',
+          error: e.toString(),
+          documentAccessible: false
+        }));
+        
         // 检查是否已经尝试了足够多次，避免无限循环
         if (loadAttempts <= 1) {
           setIsLoading(false);
+          
           // 提供更详细的错误信息
-          setErrorMessage(`无法加载页面 "${iframeUrl}"，可能是由于该网站设置了X-Frame-Options或Content-Security-Policy限制。`);
+          let errorMsg = `无法加载页面 "${iframeUrl}"，可能是由于该网站设置了X-Frame-Options或Content-Security-Policy限制。`;
+          
+          // 如果是IP地址，提供更具体的建议
+          if (/^http:\/\/\d+\.\d+\.\d+\.\d+/.test(iframeUrl)) {
+            errorMsg += " 对于IP地址访问，请确认该服务器允许被嵌入，并且没有设置安全限制头。";
+          }
+          
+          setErrorMessage(errorMsg);
         }
       }
     };
@@ -144,14 +325,54 @@ const App = () => {
         checkIframeLoaded();
         // 如果还在加载，可能是网络问题
         setIsLoading(false);
+        
+        // 添加到调试信息
+        setDebugInfo(prev => ({
+          ...prev,
+          loadingTimeout: true,
+          timestamp: new Date().toISOString()
+        }));
       }
-    }, 5000);
+    }, 8000); // 增加超时时间
     
     return () => {
       clearTimeout(shortTimer);
       clearTimeout(finalTimer);
     };
   }, [iframeUrl, loadAttempts, isLoading]);
+  
+  // 尝试使用fetch检查URL是否可访问及其响应头
+  useEffect(() => {
+    const checkUrlHeaders = async () => {
+      if (!iframeUrl || iframeUrl === 'about:blank') return;
+      
+      try {
+        // 使用no-cors模式，这样即使有CORS限制也不会报错
+        const response = await fetch(iframeUrl, { 
+          method: 'HEAD',
+          mode: 'no-cors',
+          cache: 'no-cache'
+        });
+        
+        // 由于no-cors模式，我们无法读取响应头，但至少知道URL是可访问的
+        setDebugInfo(prev => ({
+          ...prev,
+          urlAccessible: true,
+          fetchTimestamp: new Date().toISOString()
+        }));
+      } catch (e) {
+        // URL可能无法访问
+        setDebugInfo(prev => ({
+          ...prev,
+          urlAccessible: false,
+          fetchError: e.toString(),
+          fetchTimestamp: new Date().toISOString()
+        }));
+      }
+    };
+    
+    checkUrlHeaders();
+  }, [iframeUrl]);
   
   return (
     <div className="iframe-container">
@@ -182,7 +403,7 @@ const App = () => {
               </button>
             </div>
           </div>
-          <div className="flex space-x-2">
+          <div className="flex flex-wrap gap-2 justify-end">
             <button 
               onClick={toggleIphoneMode}
               className={`${isIphoneMode ? 'bg-purple-500 hover:bg-purple-600' : 'bg-gray-500 hover:bg-gray-600'} text-white px-4 py-2 rounded-md`}
@@ -201,29 +422,77 @@ const App = () => {
             >
               {showAdvancedOptions ? '隐藏选项' : '高级选项'}
             </button>
+            <button 
+              onClick={toggleDebugInfo}
+              className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-md"
+            >
+              {showDebugInfo ? '隐藏调试' : '显示调试'}
+            </button>
           </div>
         </div>
         
         {showAdvancedOptions && (
           <div className="bg-gray-200 p-3 rounded-md">
-            <div className="flex flex-col space-y-2">
-              <div className="flex items-center space-x-2">
-                <label className="inline-flex items-center cursor-pointer">
-                  <input 
-                    type="checkbox" 
-                    checked={proxyEnabled} 
-                    onChange={toggleProxy}
-                    className="form-checkbox h-5 w-5 text-blue-600"
-                  />
-                  <span className="ml-2">使用CORS代理 (尝试解决跨域问题)</span>
-                </label>
-                <div className="text-xs text-gray-500 ml-2">
-                  <span className="bg-yellow-100 px-1 rounded">实验性功能</span>
+            <div className="flex flex-col space-y-4">
+              <div className="flex flex-col space-y-2">
+                <div className="flex items-center space-x-2">
+                  <label className="inline-flex items-center cursor-pointer">
+                    <input 
+                      type="checkbox" 
+                      checked={proxyEnabled} 
+                      onChange={toggleProxy}
+                      className="form-checkbox h-5 w-5 text-blue-600"
+                    />
+                    <span className="ml-2">使用CORS代理 (尝试解决跨域问题)</span>
+                  </label>
+                  <div className="text-xs text-gray-500 ml-2">
+                    <span className="bg-yellow-100 px-1 rounded">实验性功能</span>
+                  </div>
                 </div>
+                
+                {proxyEnabled && (
+                  <div className="flex items-center space-x-2 ml-7">
+                    <input 
+                      type="text" 
+                      value={proxyUrl} 
+                      onChange={handleProxyUrlChange}
+                      placeholder="代理服务器URL"
+                      className="px-3 py-2 border border-gray-300 rounded-md w-full md:w-96 text-sm"
+                    />
+                    <div className="text-xs text-gray-500">
+                      <span className="bg-blue-100 px-1 rounded">示例: https://cors-anywhere.herokuapp.com/</span>
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="text-sm text-gray-600">
-                <p>提示: 如果网站无法加载，可能是因为该网站设置了X-Frame-Options或Content-Security-Policy头部，禁止在iframe中嵌入。</p>
-                <p>常见无法嵌入的网站: 百度、谷歌、淘宝、京东等大型网站通常都禁止被嵌入。</p>
+              
+              {isIphoneMode && (
+                <div className="border-t border-gray-300 pt-3">
+                  <h3 className="font-medium mb-2">iPhone 尺寸预设</h3>
+                  <div className="flex flex-wrap gap-2">
+                    <button onClick={() => handleSizeChange('iphone13')} className="px-2 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded text-sm">iPhone 13/14</button>
+                    <button onClick={() => handleSizeChange('iphone13mini')} className="px-2 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded text-sm">iPhone 13 Mini</button>
+                    <button onClick={() => handleSizeChange('iphone13promax')} className="px-2 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded text-sm">iPhone 13 Pro Max</button>
+                    <button onClick={() => handleSizeChange('iphone14pro')} className="px-2 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded text-sm">iPhone 14 Pro</button>
+                    <button onClick={() => handleSizeChange('iphone14promax')} className="px-2 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded text-sm">iPhone 14 Pro Max</button>
+                    <button onClick={() => handleSizeChange('iphone15')} className="px-2 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded text-sm">iPhone 15</button>
+                    <button onClick={() => handleSizeChange('iphone16')} className="px-2 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded text-sm">iPhone 16</button>
+                    <button onClick={() => handleSizeChange('iphone16promax')} className="px-2 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded text-sm">iPhone 16 Pro Max</button>
+                  </div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    当前尺寸: {iframeWidth} × {iframeHeight} px
+                  </div>
+                </div>
+              )}
+              
+              <div className="text-sm text-gray-600 border-t border-gray-300 pt-3">
+                <h3 className="font-medium mb-2">常见问题</h3>
+                <ul className="list-disc pl-5 space-y-1">
+                  <li>如果网站无法加载，可能是因为该网站设置了X-Frame-Options或Content-Security-Policy头部，禁止在iframe中嵌入。</li>
+                  <li>常见无法嵌入的网站: 百度、谷歌、淘宝、京东等大型网站通常都禁止被嵌入。</li>
+                  <li>IP地址访问: 如果您尝试嵌入通过IP地址访问的网站，请确保该服务器没有设置安全限制。</li>
+                  <li>尝试使用不同的代理服务器: 如果一个代理服务器不起作用，可以尝试其他代理服务器。</li>
+                </ul>
               </div>
             </div>
           </div>
@@ -252,8 +521,22 @@ const App = () => {
               <li>使用专门设计用于嵌入的网站或服务</li>
               <li>点击"高级选项"尝试使用CORS代理（实验性功能，不保证成功）</li>
               <li>对于自己的网站，可以设置适当的CORS和CSP策略允许嵌入</li>
+              <li>如果您控制目标服务器，可以添加以下HTTP头允许嵌入：
+                <code className="bg-red-50 px-1 rounded block mt-1">
+                  Access-Control-Allow-Origin: *<br/>
+                  X-Frame-Options: ALLOWALL<br/>
+                  Content-Security-Policy: frame-ancestors *
+                </code>
+              </li>
             </ul>
           </div>
+        </div>
+      )}
+      
+      {showDebugInfo && (
+        <div className="bg-gray-800 text-green-400 p-4 mb-4 rounded font-mono text-xs overflow-auto max-h-40">
+          <h3 className="text-white mb-2">调试信息</h3>
+          <pre>{JSON.stringify(debugInfo, null, 2)}</pre>
         </div>
       )}
       
@@ -272,9 +555,9 @@ const App = () => {
           <div className="iphone-frame relative">
             <div className="iphone-notch absolute top-0 left-1/2 transform -translate-x-1/2 w-40 h-7 bg-black rounded-b-xl z-20"></div>
             <div className="iphone-body bg-black rounded-3xl p-3 shadow-xl">
-              <div className="iphone-screen bg-white rounded-2xl overflow-hidden" style={{ width: '390px', height: '844px' }}>
+              <div className="iphone-screen bg-white rounded-2xl overflow-hidden" style={{ width: `${iframeWidth}px`, height: `${iframeHeight}px` }}>
                 <div className="absolute top-0 left-0 right-0 h-6 bg-black z-10 flex items-center justify-between px-6">
-                  <div className="text-white text-xs">9:41</div>
+                  <div className="text-white text-xs">{new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</div>
                   <div className="flex items-center space-x-1">
                     <div className="w-4 h-3 bg-white opacity-80 rounded-sm"></div>
                     <div className="w-3 h-3 bg-white opacity-80 rounded-full"></div>
@@ -286,10 +569,11 @@ const App = () => {
                   ref={iframeRef}
                   src={iframeUrl} 
                   title="Embedded Content"
-                  sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-top-navigation"
+                  sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-top-navigation allow-modals"
                   className="w-full h-full border-0"
                   onLoad={handleIframeLoad}
                   onError={handleIframeError}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 ></iframe>
               </div>
               <div className="absolute bottom-1 left-1/2 transform -translate-x-1/2 w-32 h-1 bg-gray-400 rounded-full"></div>
@@ -301,10 +585,11 @@ const App = () => {
             ref={iframeRef}
             src={iframeUrl} 
             title="Embedded Content"
-            sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-top-navigation"
+            sandbox="allow-same-origin allow-scripts allow-popups allow-forms allow-top-navigation allow-modals"
             className="w-full h-full border-0"
             onLoad={handleIframeLoad}
             onError={handleIframeError}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           ></iframe>
         )}
       </div>
