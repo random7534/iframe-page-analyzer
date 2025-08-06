@@ -179,21 +179,32 @@ const App = () => {
     // 尝试获取iframe内容信息
     try {
       if (iframeRef.current && iframeRef.current.contentWindow) {
-        const iframeLocation = iframeRef.current.contentWindow.location;
-        setDebugInfo(prev => ({
-          ...prev,
-          iframeLocation: {
-            href: iframeLocation.href,
-            hostname: iframeLocation.hostname,
-            protocol: iframeLocation.protocol
-          }
-        }));
+        // 使用try-catch包裹每个可能引发跨域错误的属性访问
+        try {
+          const href = iframeRef.current.contentWindow.location.href;
+          const hostname = iframeRef.current.contentWindow.location.hostname;
+          const protocol = iframeRef.current.contentWindow.location.protocol;
+          
+          setDebugInfo(prev => ({
+            ...prev,
+            iframeLocation: { href, hostname, protocol },
+            crossOriginBlocked: false
+          }));
+        } catch (locationError) {
+          // 跨域限制，无法访问location属性
+          setDebugInfo(prev => ({
+            ...prev,
+            crossOriginBlocked: true,
+            locationError: locationError.toString()
+          }));
+        }
       }
     } catch (e) {
       // 跨域限制，无法访问iframe内容
       setDebugInfo(prev => ({
         ...prev,
-        crossOriginBlocked: true
+        crossOriginBlocked: true,
+        accessError: e.toString()
       }));
     }
   };
@@ -273,25 +284,54 @@ const App = () => {
       try {
         // 尝试访问iframe内容，如果成功则表示加载成功
         if (iframeRef.current && iframeRef.current.contentWindow) {
-          const iframeDoc = iframeRef.current.contentWindow.document;
-          // 如果能访问到文档，说明没有跨域限制
-          setIsLoading(false);
-          
-          // 添加到调试信息
-          setDebugInfo(prev => ({
-            ...prev,
-            accessStatus: 'success',
-            documentAccessible: true
-          }));
+          try {
+            // 使用单独的try-catch块来处理document访问
+            const iframeDoc = iframeRef.current.contentWindow.document;
+            // 如果能访问到文档，说明没有跨域限制
+            setIsLoading(false);
+            
+            // 添加到调试信息
+            setDebugInfo(prev => ({
+              ...prev,
+              accessStatus: 'success',
+              documentAccessible: true
+            }));
+          } catch (docError) {
+            // 无法访问document，这是跨域限制的典型情况
+            console.log("无法访问iframe文档，存在跨域限制:", docError);
+            
+            // 添加到调试信息
+            setDebugInfo(prev => ({
+              ...prev,
+              accessStatus: 'blocked',
+              documentError: docError.toString(),
+              documentAccessible: false
+            }));
+            
+            // 检查是否已经尝试了足够多次，避免无限循环
+            if (loadAttempts <= 1) {
+              setIsLoading(false);
+              
+              // 提供更详细的错误信息
+              let errorMsg = `无法访问页面内容 "${iframeUrl}"，该网站设置了跨域限制，禁止在iframe中嵌入。`;
+              
+              // 如果是IP地址，提供更具体的建议
+              if (/^http:\/\/\d+\.\d+\.\d+\.\d+/.test(iframeUrl)) {
+                errorMsg += " 对于IP地址访问，请确认该服务器允许被嵌入，并且没有设置安全限制头。";
+              }
+              
+              setErrorMessage(errorMsg);
+            }
+          }
         }
       } catch (e) {
         // 如果出现错误，可能是由于跨域限制
-        console.log("可能存在跨域限制:", e);
+        console.log("访问iframe时出错:", e);
         
         // 添加到调试信息
         setDebugInfo(prev => ({
           ...prev,
-          accessStatus: 'blocked',
+          accessStatus: 'error',
           error: e.toString(),
           documentAccessible: false
         }));
@@ -348,18 +388,46 @@ const App = () => {
       
       try {
         // 使用no-cors模式，这样即使有CORS限制也不会报错
-        const response = await fetch(iframeUrl, { 
-          method: 'HEAD',
-          mode: 'no-cors',
-          cache: 'no-cache'
-        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000); // 5秒超时
         
-        // 由于no-cors模式，我们无法读取响应头，但至少知道URL是可访问的
-        setDebugInfo(prev => ({
-          ...prev,
-          urlAccessible: true,
-          fetchTimestamp: new Date().toISOString()
-        }));
+        try {
+          const response = await fetch(iframeUrl, { 
+            method: 'HEAD',
+            mode: 'no-cors',
+            cache: 'no-cache',
+            signal: controller.signal
+          });
+          
+          clearTimeout(timeoutId);
+          
+          // 由于no-cors模式，我们无法读取响应头，但至少知道URL是可访问的
+          setDebugInfo(prev => ({
+            ...prev,
+            urlAccessible: true,
+            fetchTimestamp: new Date().toISOString()
+          }));
+        } catch (fetchError) {
+          clearTimeout(timeoutId);
+          
+          if (fetchError.name === 'AbortError') {
+            // 请求超时
+            setDebugInfo(prev => ({
+              ...prev,
+              urlAccessible: 'timeout',
+              fetchError: 'Request timeout after 5000ms',
+              fetchTimestamp: new Date().toISOString()
+            }));
+          } else {
+            // 其他fetch错误
+            setDebugInfo(prev => ({
+              ...prev,
+              urlAccessible: false,
+              fetchError: fetchError.toString(),
+              fetchTimestamp: new Date().toISOString()
+            }));
+          }
+        }
       } catch (e) {
         // URL可能无法访问
         setDebugInfo(prev => ({
@@ -530,6 +598,19 @@ const App = () => {
               </li>
             </ul>
           </div>
+          
+          {/* 添加更多针对IP地址的建议 */}
+          {/^http:\/\/\d+\.\d+\.\d+\.\d+/.test(iframeUrl) && (
+            <div className="mt-3 bg-blue-50 p-3 rounded">
+              <p className="font-semibold text-blue-700">IP地址访问提示：</p>
+              <ul className="list-disc pl-5 text-blue-700">
+                <li>对于通过IP地址访问的服务器，确保该服务器没有设置限制iframe嵌入的安全头</li>
+                <li>检查服务器的nginx/apache配置，确保没有全局设置X-Frame-Options</li>
+                <li>如果是您自己的服务器，可以修改配置允许iframe嵌入</li>
+                <li>尝试使用代理模式可能会有所帮助</li>
+              </ul>
+            </div>
+          )}
         </div>
       )}
       
@@ -574,6 +655,7 @@ const App = () => {
                   onLoad={handleIframeLoad}
                   onError={handleIframeError}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  importance="high" // 提高加载优先级
                 ></iframe>
               </div>
               <div className="absolute bottom-1 left-1/2 transform -translate-x-1/2 w-32 h-1 bg-gray-400 rounded-full"></div>
@@ -590,6 +672,7 @@ const App = () => {
             onLoad={handleIframeLoad}
             onError={handleIframeError}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            importance="high" // 提高加载优先级
           ></iframe>
         )}
       </div>
